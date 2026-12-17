@@ -1,5 +1,5 @@
 # Install Node.js image
-FROM node:16
+FROM node:24
 
 EXPOSE 8080
 
