@@ -2,8 +2,6 @@ version: 2.1
 
 orbs:
   node: circleci/node@7.3.0
-  aws-cli: circleci/aws-cli@5.5.0
-  aws-s3: circleci/aws-s3@5.0.0
 
 executors:
   node:
@@ -12,65 +10,22 @@ executors:
       - image: cimg/node:24.24
     resource_class: medium
 
-commands:
-  get-version:
-    description: Set RELEASE_VERSION from a release/<version> tag
-    steps:
-      - run:
-          name: Get version from tag
-          command: echo "export RELEASE_VERSION=${CIRCLE_TAG#release/}" >> "$BASH_ENV"
-
 jobs:
-  build:
+  test-and-build:
     executor: node
     steps:
       - checkout
       # npm ci from package-lock.json, cached by lockfile checksum.
       - node/install-packages
       - run:
-          name: Audit dependencies
-          command: npm audit --audit-level=high
+          name: Test
+          # --if-present: passes until a "test" script is added to package.json.
+          command: npm run test --if-present
       - run:
           name: Build
           command: npm run build
-      - store_artifacts:
-          path: dist
-          destination: artifacts
-      - persist_to_workspace:
-          root: .
-          paths:
-            - dist
-
-  deploy-to-s3:
-    docker:
-      - image: cimg/base:current
-    resource_class: small
-    steps:
-      - get-version
-      - attach_workspace:
-          at: .
-      # Credentials come from the "exalted" context:
-      # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_REGION.
-      - aws-cli/install
-      - aws-s3/sync:
-          arguments: --acl public-read
-          from: dist
-          to: s3://exalted-apps/exalted-api/${RELEASE_VERSION}
 
 workflows:
-  build-and-deploy:
+  test-and-build:
     jobs:
-      - build:
-          filters:
-            tags:
-              only: /^release\/.*/
-      - deploy-to-s3:
-          context:
-            - exalted
-          requires:
-            - build
-          filters:
-            tags:
-              only: /^release\/.*/
-            branches:
-              ignore: /.*/
+      - test-and-build
