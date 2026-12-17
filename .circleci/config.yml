@@ -1,56 +1,69 @@
 version: 2.1
+
 orbs:
-  node: circleci/node@5.0.2
-  aws-s3: circleci/aws-s3@3.0.0
+  node: circleci/node@7.3.0
+  aws-cli: circleci/aws-cli@5.5.0
+  aws-s3: circleci/aws-s3@5.0.0
+
+executors:
+  node:
+    docker:
+      # Keep in step with the Dockerfile's Node version.
+      - image: cimg/node:24.24
+    resource_class: medium
 
 commands:
   get-version:
-    description: Get version from tag
+    description: Set RELEASE_VERSION from a release/<version> tag
     steps:
       - run:
-          command: |
-            echo 'export RELEASE_VERSION=`echo ${CIRCLE_TAG} | cut -d '/' -f 2`' >> "$BASH_ENV"
-            source $BASH_ENV
+          name: Get version from tag
+          command: echo "export RELEASE_VERSION=${CIRCLE_TAG#release/}" >> "$BASH_ENV"
 
 jobs:
   build:
-    executor: node/default
+    executor: node
     steps:
       - checkout
+      # npm ci from package-lock.json, cached by lockfile checksum.
+      - node/install-packages
       - run:
-          command: npm install
-          environment:
-            HOME: .
+          name: Audit dependencies
+          command: npm audit --audit-level=high
       - run:
-          name: "Build"
+          name: Build
           command: npm run build
       - store_artifacts:
-          path: ./dist
+          path: dist
           destination: artifacts
       - persist_to_workspace:
-          root: ~/
-          paths: 
-            - project/dist
+          root: .
+          paths:
+            - dist
+
   deploy-to-s3:
     docker:
-      - image: 'cimg/python:3.6'
+      - image: cimg/base:current
+    resource_class: small
     steps:
       - get-version
-      - checkout
       - attach_workspace:
-          at: ~/
+          at: .
+      # Credentials come from the "exalted" context:
+      # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_REGION.
+      - aws-cli/install
       - aws-s3/sync:
           arguments: --acl public-read
-          from: ~/project/dist
-          to: 's3://exalted-apps/exalted-api/${RELEASE_VERSION}'
+          from: dist
+          to: s3://exalted-apps/exalted-api/${RELEASE_VERSION}
 
 workflows:
-  install-build-workflow:
+  build-and-deploy:
     jobs:
       - build:
           filters:
             tags:
-              only: /release\/.*/
+              only: /^release\/.*/
       - deploy-to-s3:
           context:
             - exalted
@@ -58,6 +71,6 @@ workflows:
             - build
           filters:
             tags:
-              only: /release\/.*/
+              only: /^release\/.*/
             branches:
               ignore: /.*/
